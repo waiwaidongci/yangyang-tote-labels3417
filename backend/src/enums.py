@@ -5,6 +5,7 @@ class Role(StrEnum):
     ANALYST = "analyst"
     REVIEWER = "reviewer"
     READER = "reader"
+    PRINTROOM = "printroom"
 
 
 class RunState(StrEnum):
@@ -17,3 +18,9 @@ class RunState(StrEnum):
 class Verdict(StrEnum):
     APPROVE = "approve"
     REJECT = "reject"
+
+
+class DispatchState(StrEnum):
+    OPEN = "open"
+    RECEIVED = "received"
+    STOPPED = "stopped"

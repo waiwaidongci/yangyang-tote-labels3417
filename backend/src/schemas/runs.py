@@ -20,6 +20,7 @@ class RunItem(BaseModel):
     state: RunState
     parameters: Parameters
     attempts: int
+    stale: bool
     created_at: datetime
     finished_at: datetime | None
     failure: str | None

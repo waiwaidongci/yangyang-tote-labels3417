@@ -13,6 +13,11 @@ def publication(run_id):
         run = runs.retrieve(conn, run_id)
         if run is None:
             raise Problem(404, "run_missing", "Run was not found.")
+        if run["stale"]:
+            raise Problem(
+                409, "run_stale",
+                "This run used withdrawn samples. Retrain and revalidate before publication.",
+            )
         review = reviews.retrieve(conn, run_id)
     if review is None or review["verdict"] != Verdict.APPROVE:
         raise Problem(409, "release_not_approved", "Publication requires reviewer approval.")

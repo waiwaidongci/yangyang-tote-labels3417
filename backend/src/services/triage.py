@@ -8,6 +8,8 @@ def candidates(run_id, limit, offset):
     run = detail(run_id)
     if run["state"] != RunState.SUCCEEDED:
         raise Problem(409, "triage_not_ready", "Triage requires a successful run.")
+    if run["stale"]:
+        raise Problem(409, "run_stale", "This run used withdrawn samples; its triage is no longer valid.")
     result = run["report"]
     flagged = [record for record in result["artifact"]["records"] if record["review"]]
     return {

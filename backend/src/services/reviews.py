@@ -24,6 +24,11 @@ def decide(run_id, actor_id, data):
             raise Problem(409, "review_finalized", "This run already has a final review.")
         if run["state"] != RunState.SUCCEEDED:
             raise Problem(409, "run_not_complete", "Review requires a successful run.")
+        if run["stale"]:
+            raise Problem(
+                409, "run_stale",
+                "This run used withdrawn samples. Retrain on the surviving samples and pass the gate again.",
+            )
         if data.verdict == Verdict.APPROVE and not run["report"]["handoff"]["eligible"]:
             raise Problem(409, "gate_not_met", "The reported value did not meet the handoff rule.")
         review = reviews.create(conn, run_id, actor_id, data)

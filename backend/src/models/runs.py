@@ -3,7 +3,7 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 
-SUMMARY = "id, dataset_id, parameters, state, attempts, created_at, finished_at, failure"
+SUMMARY = "id, dataset_id, parameters, state, attempts, stale, created_at, finished_at, failure"
 
 
 def enqueue(conn, data, actor, key):
@@ -63,3 +63,44 @@ def finish(conn, run_id, claim_token, report, failure):
         lease_until=NULL, claim_token=NULL WHERE id=%s AND claim_token=%s AND state='running' RETURNING id""",
         (state, payload, failure, run_id, claim_token),
     ).fetchone()
+
+
+def replace_report(conn, run_id, report):
+    conn.execute("UPDATE runs SET report=%s WHERE id=%s", (Jsonb(report), run_id))
+
+
+def mark_one_stale(conn, run_id):
+    conn.execute("UPDATE runs SET stale=true WHERE id=%s", (run_id,))
+
+
+def prune_withdrawn(conn, label_signs):
+    """Remove withdrawn per-label scores from completed reports; keep aggregates."""
+    if not label_signs:
+        return 0
+    result = conn.execute(
+        """
+        UPDATE runs AS r SET report = (
+            SELECT jsonb_set(
+                jsonb_set(
+                    r.report,
+                    '{artifact,records}',
+                    (SELECT COALESCE(jsonb_agg(record), '[]'::jsonb)
+                     FROM jsonb_array_elements(r.report->'artifact'->'records') AS record
+                     WHERE record->>'id' <> ALL(%s)),
+                    true
+                ),
+                '{handoff,review_ids}',
+                (SELECT COALESCE(jsonb_agg(label_id), '[]'::jsonb)
+                 FROM jsonb_array_elements_text(r.report->'handoff'->'review_ids') AS label_id
+                 WHERE label_id <> ALL(%s)),
+                true
+            )
+        )
+        WHERE r.report IS NOT NULL AND EXISTS (
+            SELECT 1 FROM jsonb_array_elements(r.report->'artifact'->'records') AS record
+            WHERE record->>'id' = ANY(%s)
+        )
+        """,
+        (list(label_signs), list(label_signs), list(label_signs)),
+    )
+    return result.rowcount

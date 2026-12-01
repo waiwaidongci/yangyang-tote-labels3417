@@ -17,8 +17,9 @@ curl --fail http://127.0.0.1:18242/api/workflow
 
 | 用户 | 角色权限 |
 |---|---|
-| analyst | 导入观测、提交计算、浏览并下载已发布产物 |
+| analyst | 导入观测、提交计算、按实物签号撤样、浏览并下载已发布产物 |
 | reviewer | 审核门槛、记录最终结论、读取审计、下载已发布产物 |
+| printroom | 依审核通过的 run 派单、签收回执、按回执回读当时建议与验收分数 |
 | reader | 查看观测、运行摘要和已发布产物 |
 
 ## 按班次交接
@@ -40,6 +41,23 @@ curl --fail http://127.0.0.1:18242/api/auth/login \
 ```
 
 后续请求需提供 `Authorization: Bearer <access_token>`。读接口使用 `limit`、`offset` 分页。数据名称在同一工程内唯一，重复上传相同内容返回同一批次 ID。
+
+## 撤样与印房签收
+
+同一张箱签会更换编号后随多批进入系统，撤样以**实物签号**（即观测行的 `id`）为准，与批次无关。
+
+- 分析员 `POST /api/tote-labels/withdrawals`，请求体 `{"label_sign": "<实物签号>", "reason": "<8–600 字说明>"}`。该签号的撤样在所有批次生效：各批对应观测被物理清除并刷新行数与输入 SHA-256，已完成 run 的逐签评分与 handoff 复核清单中该签被剔除（聚合指标与诊断保留作历史痕迹），相关 run 置 `stale=true`。重复撤样幂等，首次确认的原因保留。
+- 撤样后才晚完成或被重试的旧任务，落库前会再次比对撤样墓碑：被撤签不会产生任何逐签评分，且该 run 同样标记 `stale`，写 `run.stale` 审计。
+- 被撤签禁止重新导入：导入新批次若含墓碑签号，返回 `422 withdrawn_label`。
+- `stale` run 不能复核（`409 run_stale`）、不能发布、不能向印房派单。只有用**现存样本**重新提交 run，且新 run 的 `holdout_f1 ≥ 0.65` 重新审核通过，才恢复交班。可 `GET /api/tote-labels/withdrawals` 查看在撤签号。
+
+印房（`printroom` 角色）派单与签收，与撤样并发时以先确认者为准：
+
+- `POST /api/print-dispatches/from-run/{run_id}`：仅对审核通过、达标且未失效的 run，按逐签建议生成派单（`open`），并冻结当时的建议 `recommendation` 与验收分 `accepted_f1`。被撤签不会出现在新派单里。
+- 撤样先确认时，仍 `open` 且涉及该签的旧派单被置为 `stopped`；印房对其签收返回 `409 dispatch_stopped`，即停止收受影响内的旧派单。
+- 已 `received` 的签收不受撤样影响，照原建议执行。
+- `PUT /api/print-dispatches/{id}/receipt` 签收（仅 `open` 可收）；`GET /api/print-dispatches/{id}/readback` 凭回执回读，核对派单当时的建议、验收指标/阈值与分数。回读只含签号与派单时点的建议和分数，不含任何被撤签编号或实测特征值。
+- `GET /api/print-dispatches?state=open|received|stopped` 分页查看派单状态。
 
 ## 观测与算法
 

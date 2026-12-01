@@ -5,6 +5,7 @@ from src.database import pool
 from src.domain.contract import MIN_ROWS, normalize
 from src.errors import Problem
 from src.models import audit, datasets
+from src.services.withdrawals import assert_not_withdrawn
 
 
 def prepare(data):
@@ -23,6 +24,8 @@ def prepare(data):
 def ingest(data, actor_id):
     rows, checksum = prepare(data)
     with pool.connection() as conn:
+        # A withdrawn physical sign must never re-enter through a new batch.
+        assert_not_withdrawn(conn, [row["id"] for row in rows])
         item, created = datasets.insert(conn, data.name, checksum, rows, actor_id)
         if item["checksum"] != checksum:
             raise Problem(409, "dataset_name_conflict", "That name already identifies different observations.")

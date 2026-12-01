@@ -10,7 +10,8 @@ from src.enums import Role
 from src.errors import Problem
 from src.principal import current_user, require
 from src.schemas.datasets import DatasetDetail, DatasetInput, DatasetItem
-from src.services import csv_ingest, datasets
+from src.schemas.withdrawals import WithdrawalInput, WithdrawalResult, WithdrawnList
+from src.services import csv_ingest, datasets, withdrawals
 
 
 router = APIRouter(prefix=f"/{RESOURCE}", tags=["Observation batches"])
@@ -23,6 +24,26 @@ def list_batches(
     _user=Depends(current_user),
 ):
     return datasets.list_batches(limit, offset)
+
+
+@router.post("/withdrawals", response_model=WithdrawalResult, status_code=200)
+def withdraw_label(
+    data: WithdrawalInput,
+    user=Depends(require(Role.ANALYST)),
+):
+    if not write_allowed(f"withdraw:{user['id']}", 20):
+        raise Problem(429, "withdraw_limited", "Withdrawal quota reached.")
+    return withdrawals.withdraw(data.label_sign, data.reason, user["id"])
+
+
+@router.get("/withdrawals", response_model=WithdrawnList)
+def list_withdrawals(
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    _user=Depends(current_user),
+):
+    items = withdrawals.list_withdrawn(limit, offset)
+    return {"total": len(items), "offset": offset, "items": items}
 
 
 @router.post("", response_model=DatasetItem, status_code=201)
